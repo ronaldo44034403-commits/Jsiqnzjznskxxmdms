@@ -5,6 +5,10 @@ const W_PRICE := [0, 600, 900, 1500, 2200, 3500]
 const AMMO_PRICE := [100, 100, 120, 150, 200, 400]
 const PACK := [30, 60, 12, 60, 10, 4]
 const PORT: int = 7777
+const W_COL := [Color(1.0, 0.9, 0.3), Color(1.0, 0.7, 0.2), Color(1.0, 0.5, 0.2), Color(0.6, 1.0, 0.4), Color(0.4, 0.8, 1.0), Color(1.0, 0.3, 0.1)]
+const W_TH := [1.0, 0.8, 2.5, 1.2, 1.6, 4.0]
+const W_DESC := ["слабый, надёжный", "очень быстрый", "мощный вблизи", "быстрый и дальний", "дальний, урон 6", "взрыв по площади"]
+const TALK := ["Волки засели на складе на юго-востоке. Без пистолета не ходи.", "В парках и на улицах валяются монеты, смотри под ноги.", "Дрифтуй на пустых перекрёстках: за заносы платят.", "Ночью включай фары, иначе в кого-нибудь влетишь.", "В казино на западе иногда везёт. Иногда.", "Мастерская с зелёным столбом смоет твой розыск.", "Говорят, в башне на северо-востоке сидит сам Рустам.", "Тюнинг-мастерская может разогнать любую тачку."]
 const CAR_TOP := [26.0, 40.0, 22.0, 34.0]
 const CAR_ACC := [9.0, 16.0, 6.0, 14.0]
 const CAR_GRIP := [5.0, 3.5, 7.0, 3.0]
@@ -91,9 +95,9 @@ var gang_vis: Array[Node3D] = []
 var gang_hp: Array[int] = []
 var gang_on: Array[bool] = []
 var gang_cd: Array[float] = []
-var shops: Array[Vector3] = [Vector3(-20, 0, -20), Vector3(100, 0, 60), Vector3(-140, 0, 100), Vector3(180, 0, 20), Vector3(-180, 0, -60), Vector3(60, 0, -180)]
-var shop_types: Array[int] = [0, 1, 2, 0, 1, 2]
-var shop_cols: Array[Color] = [Color(0.2, 0.5, 1.0), Color(0.8, 0.3, 0.9), Color(1.0, 0.55, 0.1)]
+var shops: Array[Vector3] = [Vector3(-20, 0, -20), Vector3(100, 0, 60), Vector3(-140, 0, 100), Vector3(180, 0, 20), Vector3(-180, 0, -60), Vector3(60, 0, -180), Vector3(20, 0, 100), Vector3(-100, 0, -20), Vector3(140, 0, -60), Vector3(-60, 0, 180), Vector3(-180, 0, 140), Vector3(100, 0, 140)]
+var shop_types: Array[int] = [0, 1, 2, 0, 1, 2, 3, 4, 5, 3, 4, 5]
+var shop_cols: Array[Color] = [Color(0.2, 0.5, 1.0), Color(0.8, 0.3, 0.9), Color(1.0, 0.55, 0.1), Color(0.2, 0.9, 0.3), Color(0.8, 0.8, 0.8), Color(1.0, 0.85, 0.1)]
 var started: bool = false
 var online: bool = false
 var dedicated: bool = false
@@ -162,7 +166,17 @@ var w_dmg: Array[int] = [1, 1, 3, 2, 6, 8]
 var w_ammo: Array[int] = [30, 0, 0, 0, 0, 0]
 var w_own: Array[bool] = [true, false, false, false, false, false]
 var fire_held: bool = false
-var gun_vis: MeshInstance3D
+var gun_vis: Node3D
+var pitch: float = 0.35
+var god: bool = false
+var armor: float = 0.0
+var jump_v: float = 9.0
+var grav: float = 25.0
+var run_k: float = 7.0
+var coins: Array[Node3D] = []
+var npc_role: Array[int] = []
+var cheat_panel: PanelContainer
+var cheat_edit: LineEdit
 var car_hp: float = 100.0
 var parked: Array[CharacterBody3D] = []
 var npc_flee: Array[float] = []
@@ -599,8 +613,9 @@ func _ready() -> void:
 	player = _cbody(Vector3(0.7, 1.9, 0.6), Vector3(20, 1.2, 20))
 	player_vis = _human(player_shirt, 1.0)
 	player_vis.position = Vector3(0, -0.95, 0)
-	gun_vis = _mi(Vector3(0.12, 0.15, 0.5), _flat(Color(0.05, 0.05, 0.05)))
-	_add(player_vis, gun_vis, Vector3(0.45, 1.25, -0.35))
+	gun_vis = Node3D.new()
+	_add(player_vis, gun_vis, Vector3(0.45, 1.25, -0.3))
+	_set_gun()
 	player.add_child(player_vis)
 	car = _vehicle(Color(0.8, 0.05, 0.05), Vector3(20, 0.7, 28), false)
 	parked.append(car)
@@ -617,6 +632,23 @@ func _ready() -> void:
 		npc_vis.append(hv)
 		npc_dir.append(_rand_dir())
 		npc_flee.append(0.0)
+		var role: int = 0
+		var rl: float = randf()
+		if rl < 0.2:
+			role = 1
+		elif rl < 0.35:
+			role = 2
+		npc_role.append(role)
+		if role > 0:
+			var tg := Label3D.new()
+			tg.text = "Продавец" if role == 1 else "Информатор"
+			tg.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			tg.no_depth_test = true
+			tg.pixel_size = 0.008
+			tg.font_size = 40
+			tg.modulate = Color(0.5, 1.0, 0.6) if role == 1 else Color(0.6, 0.8, 1.0)
+			tg.position = Vector3(0, 1.4, 0)
+			n.add_child(tg)
 	for i in 7:
 		var boss: bool = i == 0
 		var gs := Vector3(0.7, 1.9, 0.5)
@@ -660,6 +692,7 @@ func _ready() -> void:
 	headlight.light_energy = 0.0
 	car.add_child(headlight)
 	headlight.position = Vector3(0, 0.1, -2.2)
+	_build_extras()
 	_make_smoke()
 	_make_heli()
 	tracer = _mi(Vector3(0.06, 0.06, 1.0), _emit(Color(1.0, 0.9, 0.3)))
@@ -720,7 +753,7 @@ func _build_ui() -> void:
 	grid.anchor_top = 1.0
 	grid.anchor_bottom = 1.0
 	grid.offset_left = -360
-	grid.offset_top = -300
+	grid.offset_top = -400
 	grid.offset_right = -30
 	grid.offset_bottom = -30
 	ui.add_child(grid)
@@ -742,6 +775,8 @@ func _build_ui() -> void:
 	hbb.button_up.connect(func(): hb_held = false)
 	grid.add_child(hbb)
 	grid.add_child(_btn("Меню", Vector2(160, 80), _to_menu))
+	grid.add_child(_btn("Говорить", Vector2(160, 80), _talk))
+	grid.add_child(_btn("Читы", Vector2(160, 80), _toggle_cheat))
 	shop_panel = PanelContainer.new()
 	shop_panel.anchor_left = 0.5
 	shop_panel.anchor_right = 0.5
@@ -755,6 +790,7 @@ func _build_ui() -> void:
 	ui.add_child(shop_panel)
 	shop_box = VBoxContainer.new()
 	shop_panel.add_child(shop_box)
+	_build_cheat(ui)
 	_build_menu(ui)
 
 func say(text: String) -> void:
@@ -779,9 +815,34 @@ func _buy_weapon(i: int) -> void:
 		_set_gun()
 	_open_shop(shop_t)
 
+func _gp(size: Vector3, col: Color, at: Vector3) -> void:
+	_add(gun_vis, _mi(size, _flat(col)), at)
+
 func _set_gun() -> void:
-	var sizes: Array[Vector3] = [Vector3(0.12, 0.15, 0.5), Vector3(0.12, 0.2, 0.8), Vector3(0.14, 0.16, 1.1), Vector3(0.12, 0.18, 1.0), Vector3(0.1, 0.12, 1.4), Vector3(0.25, 0.25, 1.2)]
-	(gun_vis.mesh as BoxMesh).size = sizes[weapon]
+	for c in gun_vis.get_children():
+		c.queue_free()
+	var dk := Color(0.08, 0.08, 0.1)
+	if weapon == 0:
+		_gp(Vector3(0.1, 0.14, 0.4), dk, Vector3(0, 0, -0.2))
+		_gp(Vector3(0.09, 0.22, 0.1), dk, Vector3(0, -0.15, -0.05))
+	elif weapon == 1:
+		_gp(Vector3(0.1, 0.16, 0.6), Color(0.2, 0.2, 0.25), Vector3(0, 0, -0.3))
+		_gp(Vector3(0.07, 0.32, 0.1), dk, Vector3(0, -0.22, -0.25))
+		_gp(Vector3(0.12, 0.06, 0.12), Color(1.0, 0.7, 0.2), Vector3(0, 0.1, -0.1))
+	elif weapon == 2:
+		_gp(Vector3(0.12, 0.14, 0.5), Color(0.35, 0.22, 0.1), Vector3(0, 0, -0.1))
+		_gp(Vector3(0.07, 0.07, 0.9), Color(0.6, 0.6, 0.65), Vector3(0, 0.03, -0.75))
+	elif weapon == 3:
+		_gp(Vector3(0.1, 0.16, 0.9), Color(0.2, 0.32, 0.15), Vector3(0, 0, -0.45))
+		_gp(Vector3(0.08, 0.3, 0.1), dk, Vector3(0, -0.22, -0.4))
+		_gp(Vector3(0.1, 0.2, 0.3), Color(0.35, 0.22, 0.1), Vector3(0, -0.02, 0.15))
+	elif weapon == 4:
+		_gp(Vector3(0.06, 0.06, 1.5), dk, Vector3(0, 0, -0.75))
+		_gp(Vector3(0.1, 0.14, 0.5), Color(0.15, 0.2, 0.15), Vector3(0, 0, -0.1))
+		_gp(Vector3(0.08, 0.08, 0.35), Color(0.4, 0.8, 1.0), Vector3(0, 0.12, -0.4))
+	else:
+		_gp(Vector3(0.28, 0.28, 1.1), Color(0.9, 0.45, 0.1), Vector3(0, 0.1, -0.5))
+		_gp(Vector3(0.18, 0.18, 0.25), Color(0.9, 0.1, 0.1), Vector3(0, 0.1, -1.15))
 
 func _next_weapon() -> void:
 	for k in range(1, 7):
@@ -789,6 +850,7 @@ func _next_weapon() -> void:
 		if w_own[i]:
 			weapon = i
 			_set_gun()
+			say("%s: %s" % [w_names[i], W_DESC[i]])
 			return
 
 func _buy_heal() -> void:
@@ -864,10 +926,16 @@ func _add_wanted() -> void:
 	wanted_t = 15.0
 
 func _hurt(amount: float) -> void:
+	if god:
+		return
 	var a: float = amount
 	if in_car:
 		a *= 0.5
 		car_hp -= amount * 2.0
+	if armor > 0.0:
+		var ab: float = minf(armor, a * 0.7)
+		armor -= ab
+		a -= ab
 	hp -= a
 	flash.color.a = 0.45
 	if hp <= 0.0:
@@ -966,7 +1034,10 @@ func _shoot() -> void:
 	if ln > 0.5:
 		tracer.position = (org + end) / 2.0
 		tracer.look_at(end, Vector3.UP)
-		tracer.scale = Vector3(1, 1, ln)
+		tracer.scale = Vector3(W_TH[weapon], W_TH[weapon], ln)
+		var tm: StandardMaterial3D = (tracer.mesh as BoxMesh).material as StandardMaterial3D
+		tm.albedo_color = W_COL[weapon]
+		tm.emission = W_COL[weapon]
 		tracer.visible = true
 		tracer_t = 0.06
 
@@ -1026,6 +1097,7 @@ func _unhandled_input(e) -> void:
 			joy = ((e.position - st) / 80.0).limit_length(1.0)
 		elif e.index == look_id:
 			yaw -= e.relative.x * 0.005
+			pitch = clampf(pitch + e.relative.y * 0.004, -0.15, 1.1)
 
 # ---------- игровой цикл ----------
 func _physics_process(d: float) -> void:
@@ -1059,11 +1131,11 @@ func _physics_process(d: float) -> void:
 		fov_t = 70.0 + absf(car_speed) * 0.6
 	else:
 		var dv: Vector3 = Vector3(j.x, 0, j.y).rotated(Vector3.UP, yaw)
-		player.velocity.x = dv.x * 7.0
-		player.velocity.z = dv.z * 7.0
-		player.velocity.y -= 25.0 * d
+		player.velocity.x = dv.x * run_k
+		player.velocity.z = dv.z * run_k
+		player.velocity.y -= grav * d
 		if jump and player.is_on_floor():
-			player.velocity.y = 9.0
+			player.velocity.y = jump_v
 		jump = false
 		player.move_and_slide()
 		if dv.length() > 0.1:
@@ -1072,6 +1144,7 @@ func _physics_process(d: float) -> void:
 		target = player.position
 	focus = target
 	_update_remotes(d)
+	_update_coins(d)
 	_net_tick(d)
 	_update_npcs(d)
 	_update_traffic(d)
@@ -1085,7 +1158,8 @@ func _physics_process(d: float) -> void:
 	_update_hud()
 	minimap.queue_redraw()
 	cam.fov = lerpf(cam.fov, fov_t, 3.0 * d)
-	cam.position = target + Vector3(sin(yaw), 0, cos(yaw)) * 8.0 + Vector3(0, 4, 0)
+	var off := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * 9.0
+	cam.position = target + Vector3(0, 1.5, 0) + off
 	cam.look_at(target + Vector3(0, 1.5, 0))
 
 func _update_npcs(d: float) -> void:
@@ -1400,6 +1474,8 @@ func _update_hud() -> void:
 	var extra: String = ""
 	if in_car:
 		extra += "   Авто: %d%%" % int(car_hp)
+	if armor > 0.0:
+		extra += "   Броня: %d" % int(armor)
 	if drift_score > 20.0:
 		extra += "   ДРИФТ %d" % int(drift_score)
 	if online:
@@ -1474,8 +1550,9 @@ func _update_heli(d: float, target: Vector3) -> void:
 
 func _drive(j: Vector2, d: float) -> void:
 	var kind: int = car.get_meta("kind", 0)
-	var top: float = CAR_TOP[kind]
-	var acc: float = CAR_ACC[kind]
+	var eng: float = 1.0 + 0.1 * float(car.get_meta("eng", 0))
+	var top: float = CAR_TOP[kind] * eng
+	var acc: float = CAR_ACC[kind] * eng
 	var grip: float = CAR_GRIP[kind]
 	var hb: bool = hb_held or Input.is_key_pressed(KEY_SHIFT)
 	var fw := Vector3(-sin(car_yaw), 0, -cos(car_yaw))
@@ -1582,7 +1659,7 @@ func _blast(pos: Vector3, radius: float, dmg: int) -> void:
 func _open_shop(t: int) -> void:
 	for c in shop_box.get_children():
 		c.queue_free()
-	var titles: Array[String] = ["Оружейный магазин", "Магазин одежды", "Автосалон"]
+	var titles: Array[String] = ["Оружейный магазин", "Магазин одежды", "Автосалон", "Закусочная и аптека", "Тюнинг-мастерская", "Казино"]
 	var tl := Label.new()
 	tl.text = "%s   $%d" % [titles[t], money]
 	tl.add_theme_font_size_override("font_size", 28)
@@ -1590,7 +1667,7 @@ func _open_shop(t: int) -> void:
 	if t == 0:
 		shop_box.add_child(_btn("Патроны: %s — $%d" % [w_names[weapon], AMMO_PRICE[weapon]], Vector2(0, 50), _buy_ammo))
 		for i in range(1, 6):
-			var lab: String = "%s — $%d" % [w_names[i], W_PRICE[i]]
+			var lab: String = "%s — $%d (%s)" % [w_names[i], W_PRICE[i], W_DESC[i]]
 			if w_own[i]:
 				lab = "%s (куплено)" % w_names[i]
 			shop_box.add_child(_btn(lab, Vector2(0, 50), func(): _buy_weapon(i)))
@@ -1598,10 +1675,23 @@ func _open_shop(t: int) -> void:
 	elif t == 1:
 		for i in SHIRT_NAMES.size():
 			shop_box.add_child(_btn("%s одежда — $50" % SHIRT_NAMES[i], Vector2(0, 50), func(): _buy_shirt(i)))
-	else:
+	elif t == 2:
 		for i in range(1, 4):
 			shop_box.add_child(_btn("%s — $%d" % [CAR_NAMES[i], CAR_PRICE[i]], Vector2(0, 50), func(): _buy_car(i)))
 		shop_box.add_child(_btn("Починить последнюю машину — $150", Vector2(0, 50), _repair_car))
+	elif t == 3:
+		shop_box.add_child(_btn("Бургер +30 HP — $15", Vector2(0, 50), func(): _buy_food(30.0, 15)))
+		shop_box.add_child(_btn("Большой обед +100 HP — $60", Vector2(0, 50), func(): _buy_food(100.0, 60)))
+		shop_box.add_child(_btn("Бронежилет +50 — $150", Vector2(0, 50), _buy_armor))
+	elif t == 4:
+		var le: int = car.get_meta("eng", 0)
+		var la: int = car.get_meta("arm", 0)
+		shop_box.add_child(_btn("Двигатель +10%% скорости — $400 (%d/3)" % le, Vector2(0, 50), func(): _tune(0)))
+		shop_box.add_child(_btn("Броня кузова +50 — $300 (%d/3)" % la, Vector2(0, 50), func(): _tune(1)))
+	else:
+		shop_box.add_child(_btn("Ставка $100", Vector2(0, 50), func(): _bet(100)))
+		shop_box.add_child(_btn("Ставка $500", Vector2(0, 50), func(): _bet(500)))
+		shop_box.add_child(_btn("Ставка $2000", Vector2(0, 50), func(): _bet(2000)))
 	shop_box.add_child(_btn("Закрыть", Vector2(0, 50), _close_shop))
 
 func _buy_shirt(i: int) -> void:
@@ -1854,3 +1944,227 @@ func _remove_remote(id: int) -> void:
 		(r["car"] as Node).queue_free()
 		(r["label"] as Node).queue_free()
 		remotes.erase(id)
+
+func _buy_food(h: float, price: int) -> void:
+	if money >= price:
+		money -= price
+		hp = minf(hp + h, 100.0)
+	_open_shop(shop_t)
+
+func _buy_armor() -> void:
+	if money >= 150:
+		money -= 150
+		armor = minf(armor + 50.0, 100.0)
+	_open_shop(shop_t)
+
+func _tune(kind: int) -> void:
+	var key: String = "eng"
+	var price: int = 400
+	if kind == 1:
+		key = "arm"
+		price = 300
+	var lv: int = car.get_meta(key, 0)
+	if lv >= 3:
+		say("Максимальный уровень.")
+	elif money >= price:
+		money -= price
+		car.set_meta(key, lv + 1)
+		if kind == 1:
+			car.set_meta("hp", float(car.get_meta("hp", 100.0)) + 50.0)
+			if in_car:
+				car_hp += 50.0
+		say("Тюнинг установлен на последнюю машину.")
+	_open_shop(shop_t)
+
+func _bet(a: int) -> void:
+	if money < a:
+		say("Не хватает денег на ставку.")
+	else:
+		money -= a
+		if randf() < 0.45:
+			money += a * 2
+			say("Выигрыш! +$%d" % a)
+		else:
+			say("Проигрыш: -$%d" % a)
+	_open_shop(shop_t)
+
+func _talk() -> void:
+	if in_car:
+		return
+	var best: float = 4.0
+	var idx: int = -1
+	for i in npcs.size():
+		var dd: float = npcs[i].position.distance_to(player.position)
+		if dd < best:
+			best = dd
+			idx = i
+	if idx < 0:
+		say("Рядом никого. Подойди к прохожему на 4 метра.")
+		return
+	npc_dir[idx] = Vector3.ZERO
+	var role: int = npc_role[idx]
+	if role == 1:
+		if money >= 15:
+			money -= 15
+			hp = minf(hp + 30.0, 100.0)
+			say("Продавец: Держи горячий бургер! +30 HP, -$15")
+		else:
+			say("Продавец: Без денег еду не даю.")
+	elif role == 2:
+		var c: Vector3 = npcs[idx].position
+		for k in 6:
+			var dv: Vector3 = DIRS[randi() % 4]
+			coins[k].position = Vector3(c.x, 1.0, c.z) + dv * randf_range(3.0, 10.0)
+		say("Информатор: Рядом припрятаны монеты, ищи золотые кружки!")
+	else:
+		var line: String = TALK[randi() % TALK.size()]
+		if randf() < 0.3:
+			money += 10
+			line += "  (+$10 на кофе)"
+		say("Прохожий: " + line)
+
+func _update_coins(d: float) -> void:
+	for c in coins:
+		c.rotation.y += d * 3.0
+		if absf(c.position.x - focus.x) < 2.5 and absf(c.position.z - focus.z) < 2.5:
+			money += 50
+			c.position = _spawn_pos()
+
+func _spawn_car(k: int, hpv: float) -> void:
+	var v := _vehicle(CAR_COL[k], Vector3(focus.x + 5.0, 0.7, focus.z), false)
+	v.set_meta("kind", k)
+	v.set_meta("hp", hpv)
+	parked.append(v)
+
+func _build_cheat(ui: CanvasLayer) -> void:
+	cheat_panel = PanelContainer.new()
+	cheat_panel.anchor_left = 0.5
+	cheat_panel.anchor_right = 0.5
+	cheat_panel.anchor_top = 0.5
+	cheat_panel.anchor_bottom = 0.5
+	cheat_panel.offset_left = -300
+	cheat_panel.offset_right = 300
+	cheat_panel.offset_top = -190
+	cheat_panel.offset_bottom = 190
+	cheat_panel.visible = false
+	ui.add_child(cheat_panel)
+	var v := VBoxContainer.new()
+	cheat_panel.add_child(v)
+	var l := Label.new()
+	l.text = "Читы: MONEY, ARMS, HEAL, NOCOPS, STARS, CAR, TANK, MOON, SPEED, GOD, DAY, NIGHT, NORMAL"
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(560, 0)
+	l.add_theme_font_size_override("font_size", 22)
+	v.add_child(l)
+	cheat_edit = LineEdit.new()
+	cheat_edit.placeholder_text = "Введи код"
+	cheat_edit.add_theme_font_size_override("font_size", 28)
+	v.add_child(cheat_edit)
+	v.add_child(_btn("Ввести", Vector2(0, 60), func(): _run_cheat(cheat_edit.text)))
+	v.add_child(_btn("Закрыть", Vector2(0, 60), _toggle_cheat))
+
+func _toggle_cheat() -> void:
+	cheat_panel.visible = not cheat_panel.visible
+	cheat_edit.text = ""
+
+func _run_cheat(raw: String) -> void:
+	var c: String = raw.strip_edges().to_upper()
+	if c == "MONEY" or c == "ДЕНЬГИ":
+		money += 50000
+		say("Чит: +$50000")
+	elif c == "ARMS" or c == "ОРУЖИЕ":
+		for i in 6:
+			w_own[i] = true
+			w_ammo[i] = 200 if i < 4 else 50
+		say("Чит: всё оружие и патроны.")
+	elif c == "HEAL":
+		hp = 100.0
+		armor = 100.0
+		say("Чит: здоровье и броня полные.")
+	elif c == "NOCOPS":
+		wanted = 0
+		say("Чит: розыск сброшен.")
+	elif c == "STARS":
+		wanted = 5
+		wanted_t = 30.0
+		say("Чит: 5 звёзд, удачи!")
+	elif c == "CAR":
+		_spawn_car(1, CAR_HP[1])
+		say("Чит: спорткар рядом.")
+	elif c == "TANK":
+		_spawn_car(2, 800.0)
+		say("Чит: бронированный грузовик рядом.")
+	elif c == "MOON":
+		jump_v = 18.0
+		grav = 9.0
+		say("Чит: низкая гравитация.")
+	elif c == "SPEED":
+		run_k = 14.0
+		say("Чит: суперскорость.")
+	elif c == "GOD":
+		god = not god
+		say("Чит: бессмертие " + ("вкл." if god else "выкл."))
+	elif c == "DAY":
+		day_t = 0.5
+	elif c == "NIGHT":
+		day_t = 0.0
+	elif c == "NORMAL":
+		jump_v = 9.0
+		grav = 25.0
+		run_k = 7.0
+		god = false
+		say("Чит-эффекты сброшены.")
+	else:
+		say("Неизвестный код. Список виден в окне читов.")
+	cheat_edit.text = ""
+	cheat_panel.visible = false
+
+func _build_extras() -> void:
+	var wm := _flat(Color(0.1, 0.3, 0.6))
+	wm.metallic = 0.3
+	wm.roughness = 0.2
+	_add(self, _mi(Vector3(3000, 1, 3000), wm), Vector3(0, -1.6, 0))
+	for e in [Vector3(0, 25, 302), Vector3(0, 25, -302), Vector3(302, 25, 0), Vector3(-302, 25, 0)]:
+		var ev: Vector3 = e
+		var sb := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(604, 50, 4)
+		if absf(ev.x) > 1.0:
+			bs.size = Vector3(4, 50, 604)
+		cs.shape = bs
+		sb.add_child(cs)
+		sb.position = ev
+		add_child(sb)
+	var hm := _flat(Color(0.5, 0.45, 0.2))
+	for i in 10:
+		var along_z: bool = i % 2 == 0
+		var cx: float = 20.0 + 40.0 * randi_range(-6, 5)
+		var cz: float = 40.0 + 40.0 * randi_range(-5, 4)
+		for sg in [-1.0, 1.0]:
+			if along_z:
+				var hb := _body(Vector3(9, 0.4, 6), hm, Vector3(cx, 0.35, cz + 2.9 * sg), false)
+				hb.rotation_degrees = Vector3(12.0 * sg, 0, 0)
+			else:
+				var hb2 := _body(Vector3(6, 0.4, 9), hm, Vector3(cz + 2.9 * sg, 0.35, cx), false)
+				hb2.rotation_degrees = Vector3(0, 0, -12.0 * sg)
+	var crate := _flat(Color(0.5, 0.35, 0.15))
+	for i in 40:
+		var bx: float = 40.0 * randi_range(-6, 6)
+		var bz: float = 40.0 * randi_range(-6, 6)
+		var side: float = 13.5 if randf() < 0.5 else -13.5
+		_body(Vector3(1.0, 1.0, 1.0), crate, Vector3(bx + side, 0.7, bz + randf_range(-11.0, 11.0)), false)
+	for i in 12:
+		var bx2: float = 40.0 * randi_range(-6, 6)
+		var bz2: float = 40.0 * randi_range(-6, 6)
+		var base := Vector3(bx2 + 13.5, 0.2, bz2 + 13.5)
+		_add(self, _mi(Vector3(0.3, 8.0, 0.3), _flat(Color(0.2, 0.2, 0.22))), base + Vector3(0, 4.0, 0))
+		_add(self, _mi(Vector3(6.0, 3.0, 0.3), _emit(Color(randf(), randf(), randf()).lightened(0.3))), base + Vector3(0, 9.0, 0))
+	for i in 60:
+		var c := Node3D.new()
+		var m := _cyl(0.5, 0.12, _emit(Color(1.0, 0.8, 0.1)))
+		m.rotation_degrees = Vector3(90, 0, 0)
+		c.add_child(m)
+		c.position = _spawn_pos()
+		add_child(c)
+		coins.append(c)
